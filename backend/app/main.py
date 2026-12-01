@@ -148,14 +148,13 @@ app.include_router(feedback.router, prefix="/api/v1", tags=["feedback"])
 @app.post("/api/v1/internal/sync-secop", include_in_schema=False)
 async def trigger_secop_sync(
     background_tasks: BackgroundTasks,
-    lookback_days: int = Query(30, ge=1, le=90),
     x_sync_token: str = Header(default="", alias="X-Sync-Token"),
 ):
     """Run SECOP ingestion on the server (protected by SYNC_ADMIN_TOKEN)."""
     if not settings.SYNC_ADMIN_TOKEN or x_sync_token != settings.SYNC_ADMIN_TOKEN:
         raise HTTPException(status_code=403, detail="Forbidden")
-    background_tasks.add_task(fetch_and_store_new_tenders, lookback_days)
-    return {"status": "started", "lookback_days": lookback_days}
+    background_tasks.add_task(fetch_and_store_new_tenders)
+    return {"status": "started"}
 
 
 def _run_document_backfill(batch_size: int, max_batches: int) -> None:

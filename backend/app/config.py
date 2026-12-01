@@ -46,7 +46,9 @@ class Settings(BaseSettings):
     # Scheduler
     FETCH_INTERVAL_HOURS: int = 2
 
-    # SECOP ingestion window (days). Overlap avoids missing tenders if a job is skipped.
+    # Unused by the scheduled fetch. That job stores every Publicado + Abierto
+    # process of the two MVP modalities, including ones published months ago.
+    # The field stays so an existing SECOP_FETCH_LOOKBACK_DAYS env var still loads.
     SECOP_FETCH_LOOKBACK_DAYS: int = 7
     SECOP_STATE_REFRESH_ENABLED: bool = True
     SECOP_STATE_REFRESH_BATCH_SIZE: int = 50

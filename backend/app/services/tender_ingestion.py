@@ -1,6 +1,5 @@
 """Tender ingestion service - fetches, stores, classifies, and notifies."""
-from datetime import datetime, timedelta
-from typing import Optional
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
@@ -179,29 +178,25 @@ def refresh_stale_tender_states(db: Session) -> dict[str, int]:
     }
 
 
-def fetch_and_store_new_tenders(lookback_days: Optional[int] = None) -> None:
+def fetch_and_store_new_tenders() -> None:
     """
     Main background job: fetch MVP-filtered SECOP tenders and persist them.
 
     User story 1.1 / 1.12:
-    - Concurso de méritos abierto (Interventoría / Consultoría infra) + Publicado
-    - Licitación pública Obra Publica + estado Publicado
+    - Concurso de méritos abierto (Interventoría / Consultoría infra) + Publicado + Abierto
+    - Licitación pública Obra Publica + Publicado + Abierto
+
+    The job keeps every process that is still open. It does not drop a process
+    because it was published before the last few days.
     """
     db = SessionLocal()
     try:
         logger.info("=" * 60)
         logger.info("STARTING MVP SECOP TENDER FETCH JOB")
         logger.info("=" * 60)
+        logger.info("Fetching every Publicado and Abierto process of the MVP modalities")
 
-        lookback = lookback_days if lookback_days is not None else settings.SECOP_FETCH_LOOKBACK_DAYS
-        since_timestamp = datetime.utcnow() - timedelta(days=lookback)
-        logger.info(
-            "Fetching tenders published in the last %s day(s) (since %s)",
-            lookback,
-            since_timestamp.strftime("%Y-%m-%d %H:%M:%S"),
-        )
-
-        secop_tenders = fetch_mvp_secop_tenders(since_timestamp=since_timestamp)
+        secop_tenders = fetch_mvp_secop_tenders()
         logger.info("Total unique MVP tenders found: %s", len(secop_tenders))
 
         new_tenders, updated_count = _persist_secop_batch(db, secop_tenders)

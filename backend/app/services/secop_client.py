@@ -245,7 +245,7 @@ def build_location(
 
 
 def fetch_recent_tenders(
-    since_timestamp: datetime,
+    since_timestamp: Optional[datetime] = None,
     keyword_filter: Optional[str] = None,
     department_filter: Optional[str] = None,
     min_amount: Optional[float] = None,
@@ -259,7 +259,9 @@ def fetch_recent_tenders(
     Fetch recent tenders from SECOP dataset via Socrata API.
     
     Args:
-        since_timestamp: Only fetch tenders published after this timestamp
+        since_timestamp: When set, only keep tenders published after this timestamp.
+            None keeps every row the query returns, including processes published
+            months ago that are still open.
         keyword_filter: Optional keyword to search in object text (e.g., "interventoría", "vial")
         department_filter: Optional department name to filter by
         min_amount: Optional minimum amount filter
@@ -481,16 +483,15 @@ def fetch_recent_tenders(
             if newest_date_in_batch and oldest_date_in_batch:
                 logger.debug(f"📅 Batch {page_count}: newest={newest_date_in_batch.strftime('%Y-%m-%d')}, oldest={oldest_date_in_batch.strftime('%Y-%m-%d')}, filtered={len(data)} items")
             
-            # Check if we should stop pagination
-            # IMPORTANT: SECOP orders by fecha_de_publicacion_del DESC (newest first)
-            # So we should continue paginating until we've gotten all recent data
-            # Only stop if:
-            # 1. We got no data in this batch AND it's the last page
-            # 2. The oldest date in batch is significantly older than since_timestamp (with buffer)
+            # SECOP orders by fecha_de_publicacion_del DESC (newest first).
+            # With a publication window, stop once the page is older than that window.
+            # Without one, the $where already limits the set (for example Publicado + Abierto),
+            # so a short page is the end of the result.
             should_stop = False
-            
-            # If we have dates in this batch, check if we should continue
-            if oldest_date_in_batch and newest_date_in_batch:
+
+            if since_timestamp is None:
+                should_stop = len(raw_data) < limit
+            elif oldest_date_in_batch and newest_date_in_batch:
                 # If newest date is still recent, continue (might be more pages with even newer data)
                 if newest_date_in_batch >= since_timestamp:
                     # Still getting recent data, continue pagination
@@ -511,7 +512,7 @@ def fetch_recent_tenders(
             
             # Only stop if we got fewer results AND we've reached dates older than threshold
             # Don't stop just because we got fewer results - there might be more recent data
-            if len(raw_data) < limit:
+            if since_timestamp is not None and len(raw_data) < limit:
                 logger.info(f"Got fewer results than limit ({len(raw_data)} < {limit})")
                 if oldest_date_in_batch:
                     if oldest_date_in_batch < since_timestamp:
@@ -541,7 +542,7 @@ def fetch_recent_tenders(
             
             # Check if we got fewer results than limit (last page)
             # But only stop if we've also verified we're past the date threshold
-            if len(raw_data) < limit:
+            if since_timestamp is not None and len(raw_data) < limit:
                 if oldest_date_in_batch and oldest_date_in_batch < since_timestamp:
                     logger.info(f"Reached last page of data and oldest date ({oldest_date_in_batch}) is older than threshold ({since_timestamp})")
                     break
@@ -574,13 +575,12 @@ def fetch_recent_tenders(
                     response = requests.get(base_url, params=params_fallback, headers=headers, timeout=30)
                     response.raise_for_status()
                     data = response.json()
-                    # Filter in memory by date
-                    filtered_data = [
-                        item for item in data 
-                        if item.get("fecha_de_publicacion_del") and 
-                        datetime.fromisoformat(str(item["fecha_de_publicacion_del"]).replace("Z", "+00:00")) >= since_timestamp
-                    ]
-                    data = filtered_data
+                    if since_timestamp is not None:
+                        data = [
+                            item for item in data
+                            if item.get("fecha_de_publicacion_del") and
+                            datetime.fromisoformat(str(item["fecha_de_publicacion_del"]).replace("Z", "+00:00")) >= since_timestamp
+                        ]
                     if not data:
                         logger.info("No data found after filtering, stopping pagination")
                         break
@@ -601,12 +601,15 @@ def fetch_recent_tenders(
     return tenders
 
 
-def fetch_mvp_secop_tenders(since_timestamp: datetime) -> List[SecopTenderDTO]:
+def fetch_mvp_secop_tenders() -> List[SecopTenderDTO]:
     """
-    Fetch active MVP opportunities from SECOP (US 1.12):
+    Fetch every open MVP opportunity from SECOP (US 1.12):
     - Concurso de méritos abierto + Publicado + Abierto, filtered by tipo
       Interventoría / Consultoría de infra (UNSPSC is OR, not required)
     - Licitación pública Obra Publica + Publicado + apertura Abierto
+
+    Publication date does not limit this fetch. A process that is still
+    Publicado and Abierto is stored even if it was published months ago.
     """
     all_tenders: List[SecopTenderDTO] = []
     seen_ids: set[str] = set()
@@ -628,7 +631,7 @@ def fetch_mvp_secop_tenders(since_timestamp: datetime) -> List[SecopTenderDTO]:
         return added
 
     cma_batch = fetch_recent_tenders(
-        since_timestamp=since_timestamp,
+        since_timestamp=None,
         contract_modality=MODALITY_CONCURSO_MERITOS_ABIERTO,
         estado=ESTADO_PUBLICADO,
         apertura_estado=ESTADO_APERTURA_ABIERTO,
@@ -645,7 +648,7 @@ def fetch_mvp_secop_tenders(since_timestamp: datetime) -> List[SecopTenderDTO]:
     _add_unique(cma_kept, "Concurso méritos (tipo Interventoría/Consultoría infra)")
 
     obra_batch = fetch_recent_tenders(
-        since_timestamp=since_timestamp,
+        since_timestamp=None,
         contract_modality=MODALITY_LICITACION_OBRA_PUBLICA,
         estado=ESTADO_PUBLICADO,
         apertura_estado=ESTADO_APERTURA_ABIERTO,
