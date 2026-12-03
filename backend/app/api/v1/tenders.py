@@ -48,6 +48,7 @@ from app.services.pliego_specific_experience import (
 from app.services.tender_requirements.service import (
     EXTRACTION_VERSION,
     build_tender_requirements,
+    financial_requirements_are_saved,
     persist_tender_requirements,
     requirements_cache_is_stale,
 )
@@ -94,8 +95,31 @@ def _read_tender_detail(tender_id: UUID) -> None:
                 .first()
             )
             payload = record.requirements_json if record is not None else None
-            if not payload:
-                payload = build_tender_requirements(tender)
+            if not financial_requirements_are_saved(payload):
+                saved_general = None
+                saved_general_source = None
+                saved_specific = None
+                saved_specific_source = None
+                if payload and general_experience_reading_is_final(payload):
+                    saved_general = _general_experience_section(payload)
+                    saved_general_source = payload.get("general_experience_source")
+                if payload and specific_experience_reading_is_final(payload):
+                    saved_specific = next(
+                        (
+                            section
+                            for section in payload.get("sections") or []
+                            if section.get("key") == "experiencia_especifica"
+                        ),
+                        None,
+                    )
+                    saved_specific_source = payload.get("specific_experience_source")
+                payload = build_tender_requirements(
+                    tender,
+                    focused_general_section=saved_general,
+                    focused_general_source=saved_general_source,
+                    focused_specific_section=saved_specific,
+                    focused_specific_source=saved_specific_source,
+                )
             if not general_experience_reading_is_final(payload):
                 payload = refresh_focused_general_experience(db, tender, payload)
             if not specific_experience_reading_is_final(payload):
@@ -986,7 +1010,11 @@ async def get_tender_requirements(
     )
     if not refresh and cached and cached.requirements_json:
         payload = cached.requirements_json
-        if not general_experience_reading_is_final(payload) or not specific_experience_reading_is_final(payload):
+        if (
+            not general_experience_reading_is_final(payload)
+            or not specific_experience_reading_is_final(payload)
+            or not financial_requirements_are_saved(payload)
+        ):
             _schedule_tender_detail_read(tender.id)
         return _requirements_response_from_payload(
             tender,

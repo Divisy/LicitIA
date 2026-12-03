@@ -22,7 +22,11 @@ from app.services.tender_requirements.text_selection import (
     select_scoring_fallback_text_for_llm,
     select_scoring_text_for_llm,
 )
-from app.services.tender_requirements.service import build_tender_requirements, requirements_cache_is_stale
+from app.services.tender_requirements.service import (
+    build_tender_requirements,
+    financial_requirements_are_saved,
+    requirements_cache_is_stale,
+)
 
 
 PLIEGO_SAMPLE = """
@@ -697,6 +701,16 @@ def test_invias_pliego_extracts_general_and_specific_experience():
     assert "specific_scope" in specific_keys
     assert "specific_min_percentage" in specific_keys
     assert any(item["value"] == 70 for item in specific if item["key"] == "specific_min_percentage")
+
+
+def test_financial_requirements_are_saved_only_with_the_section():
+    assert financial_requirements_are_saved(None) is False
+    assert financial_requirements_are_saved(
+        {"sections": [{"key": "experiencia_general"}]}
+    ) is False
+    assert financial_requirements_are_saved(
+        {"sections": [{"key": "indicadores_financieros", "items": []}]}
+    ) is True
 
 
 def test_build_tender_requirements_without_documents():

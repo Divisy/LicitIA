@@ -386,6 +386,14 @@ def _scoring_section_sum_mismatch(cached_payload: dict[str, Any]) -> bool:
     return sistema_puntos_sum_mismatch(scoring_section.get("items", []))
 
 
+def financial_requirements_are_saved(payload: Optional[dict]) -> bool:
+    """True when this tender already has the financial section, even if no number was found."""
+    return any(
+        section.get("key") == "indicadores_financieros"
+        for section in (payload or {}).get("sections") or []
+    )
+
+
 def requirements_cache_is_stale(tender: Tender, cached_payload: dict[str, Any]) -> bool:
     """Invalidate cached requirements when scoring or financial data is inconsistent."""
     if _scoring_section_sum_mismatch(cached_payload):

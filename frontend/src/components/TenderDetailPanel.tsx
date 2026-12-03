@@ -1937,9 +1937,23 @@ const TenderDetailPanel: React.FC<TenderDetailPanelProps> = ({
                         .map((section) => renderExperienceSection(section))}
                     </div>
                   )}
-                  {requirements.sections
-                    .filter((section) => FINANCIAL_SECTION_KEYS.has(section.key))
-                    .map((section) => renderFinancialSection(section))}
+                  {requirements.sections.some((section) =>
+                    FINANCIAL_SECTION_KEYS.has(section.key)
+                  ) ? (
+                    requirements.sections
+                      .filter((section) => FINANCIAL_SECTION_KEYS.has(section.key))
+                      .map((section) => renderFinancialSection(section))
+                  ) : (
+                    <div className="tender-detail-panel__experience-card">
+                      <h5 className="tender-detail-panel__requirements-group-title">
+                        Capacidad financiera y organizacional
+                      </h5>
+                      <p className="tender-detail-panel__requirements-empty">
+                        Los indicadores del pliego se están leyendo. Vuelve a abrir esta
+                        licitación en unos minutos.
+                      </p>
+                    </div>
+                  )}
                   {summary?.contract_kind &&
                     OBRA_RESIDUAL_CONTRACT_KINDS.has(summary.contract_kind) &&
                     requirements.sections
