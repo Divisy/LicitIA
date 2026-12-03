@@ -91,7 +91,7 @@ const ActaBatchUpload: React.FC<ActaBatchUploadProps> = ({ companyName, onAssign
   return (
     <div className="acta-batch">
       <p className="acta-batch__lead">
-        Si son muchas, súbelas juntas. LicitIA lee el número de contrato de cada acta y la guarda en esa fila, con el objeto.
+        Si son muchas, súbelas juntas. LicitIA guarda cada acta en el contrato del RUP con la misma entidad y el mismo valor. Si el valor se repite, también usa el contratista.
       </p>
       {uploading ? (
         <div className="acta-batch__loading">

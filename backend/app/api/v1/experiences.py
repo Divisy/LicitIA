@@ -412,13 +412,14 @@ async def assign_acta_by_contract_number(
     owner_email: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
-    """Read one acta and store it on the RUP row with the same contract number."""
+    """Read one acta and store it on the matching RUP row."""
     import asyncio
 
     from app.config import settings
     from app.services.acta_assignment import (
         extract_contract_number_from_filename,
         match_contract_rows,
+        match_rows_by_entity_and_value,
         read_acta_identity,
     )
 
@@ -454,19 +455,18 @@ async def assign_acta_by_contract_number(
         match, used_number = pdf_match, pdf_number
     elif file_match and file_match.status in {"assigned", "ambiguous"}:
         match, used_number = file_match, filename_number
-    elif pdf_match:
-        match, used_number = pdf_match, pdf_number
-    elif file_match:
-        match, used_number = file_match, filename_number
     else:
-        match, used_number = match_contract_rows(rows, " "), None
+        match = match_rows_by_entity_and_value(rows, identity)
+        used_number = None
+        if match.status == "assigned":
+            used_number = (getattr(match.rows[0], "contract_number", None) or "").strip() or None
 
     if match.status != "assigned":
         detail = match.detail
         if used_number and match.status == "unmatched":
             detail = f"Se leyó el contrato {used_number}. {detail}"
-        elif not used_number:
-            detail = "No se leyó el número de contrato en el acta ni en el nombre del archivo."
+        elif match.status == "unmatched" and not used_number and not identity.entity:
+            detail = "No se leyó la entidad ni un número de contrato que coincida con el RUP."
         return ActaAssignmentResponse(
             filename=filename,
             status=match.status,
@@ -491,6 +491,8 @@ async def assign_acta_by_contract_number(
         if label and label not in numbers:
             numbers.append(label)
     detail = "Acta guardada en " + ", ".join(numbers)
+    if used_number and used_number not in {pdf_number, filename_number}:
+        detail += ". Se cruzó por la entidad y el valor."
     if not identity.object_text:
         detail += ". No se leyó el objeto."
     return ActaAssignmentResponse(

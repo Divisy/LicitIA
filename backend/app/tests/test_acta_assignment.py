@@ -1,9 +1,12 @@
 from types import SimpleNamespace
 
 from app.services.acta_assignment import (
+    ActaIdentity,
+    extract_acta_parties_and_value,
     extract_contract_number_from_filename,
     extract_contract_number_from_text,
     match_contract_rows,
+    match_rows_by_entity_and_value,
     same_contract,
 )
 
@@ -59,6 +62,74 @@ def test_same_number_in_two_years_is_ambiguous_without_a_year():
     result = match_contract_rows(
         [_row("1232 DE 2006"), _row("1232 DE 2010")],
         "1232",
+    )
+    assert result.status == "ambiguous"
+
+
+def _rup_row(number, entity, smmlv, contractor="Otto Harry Garcia Zamudio", pesos=None):
+    return SimpleNamespace(
+        contract_number=number,
+        contracting_entity=entity,
+        contractor_name=contractor,
+        amount_smmlv=smmlv,
+        amount=pesos,
+    )
+
+
+def test_acta_text_reads_entity_contractor_and_smmlv():
+    text = (
+        "Entidad contratante: Secretaría de Integración Social. "
+        "Contratista: Otto Harry García Zamudio. "
+        "Valor del contrato ejecutado: 1.219,32 SMMLV."
+    )
+    entity, contractor, smmlv, pesos = extract_acta_parties_and_value(text)
+    assert entity.startswith("Secretaría de Integración Social")
+    assert "Otto Harry" in contractor
+    assert smmlv == 1219.32
+    assert pesos is None
+
+
+def test_entity_and_smmlv_select_the_rup_row():
+    rows = [
+        _rup_row("RUP-1", "SECRETARIA DE INTEGRACION SOCIAL", 1219.32),
+        _rup_row("RUP-2", "INVIAS", 222.95),
+    ]
+    result = match_rows_by_entity_and_value(
+        rows,
+        ActaIdentity(
+            entity="Secretaría Distrital de Integración Social",
+            amount_smmlv=1219.32,
+        ),
+    )
+    assert result.status == "assigned"
+    assert result.rows[0].contract_number == "RUP-1"
+
+
+def test_repeated_value_uses_the_contractor():
+    rows = [
+        _rup_row("RUP-27", "INSTITUTO DE DESARROLLO URBANO", 490.54, contractor="Consorcio Vial Norte"),
+        _rup_row("RUP-117", "INSTITUTO DE DESARROLLO URBANO", 490.54, contractor="Otto Harry Garcia Zamudio"),
+    ]
+    result = match_rows_by_entity_and_value(
+        rows,
+        ActaIdentity(
+            entity="Instituto de Desarrollo Urbano",
+            contractor="Otto Harry García Zamudio",
+            amount_smmlv=490.54,
+        ),
+    )
+    assert result.status == "assigned"
+    assert result.rows[0].contract_number == "RUP-117"
+
+
+def test_repeated_value_without_a_single_contractor_stays_unassigned():
+    rows = [
+        _rup_row("RUP-27", "IDU", 490.54, contractor="Consorcio Vial Norte"),
+        _rup_row("RUP-117", "IDU", 490.54, contractor="Otto Harry Garcia Zamudio"),
+    ]
+    result = match_rows_by_entity_and_value(
+        rows,
+        ActaIdentity(entity="IDU", amount_smmlv=490.54),
     )
     assert result.status == "ambiguous"
 

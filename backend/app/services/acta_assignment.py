@@ -1,4 +1,4 @@
-"""Match an uploaded acta to the experience row with the same contract number."""
+"""Match an uploaded acta to a RUP row by contract number, or by entity and value."""
 from __future__ import annotations
 
 import json
@@ -48,11 +48,46 @@ _FILENAME_RE = re.compile(
     re.IGNORECASE,
 )
 
+_PARTY_STOP = {
+    "DE",
+    "DEL",
+    "LA",
+    "EL",
+    "LOS",
+    "LAS",
+    "Y",
+    "E",
+    "A",
+    "EN",
+    "POR",
+    "AL",
+}
+
+_ENTITY_RE = re.compile(
+    r"(?:entidad\s+contratante|contratante)\s*[:\-]\s*([^\n]{4,140})",
+    re.IGNORECASE,
+)
+_CONTRACTOR_RE = re.compile(
+    r"(?:nombre\s+del\s+contratista|contratista)\s*[:\-]\s*([^\n]{4,140})",
+    re.IGNORECASE,
+)
+_SMMLV_RE = re.compile(
+    r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)\s*(?:smmlv|smlmv|smlv)\b",
+    re.IGNORECASE,
+)
+_PESOS_RE = re.compile(
+    r"\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{4,})",
+)
+
 
 @dataclass
 class ActaIdentity:
     contract_number: Optional[str] = None
     object_text: Optional[str] = None
+    entity: Optional[str] = None
+    contractor: Optional[str] = None
+    amount_smmlv: Optional[float] = None
+    amount_cop: Optional[float] = None
 
 
 @dataclass
@@ -133,6 +168,141 @@ def match_contract_rows(experiences, found_number: str) -> ContractMatch:
     return ContractMatch(status="assigned", rows=hits)
 
 
+def _party_tokens(value: str) -> set[str]:
+    folded = re.sub(r"[^A-Z0-9]+", " ", _fold(value))
+    return {token for token in folded.split() if token not in _PARTY_STOP and len(token) >= 3}
+
+
+def same_party(stored: str, found: str) -> bool:
+    """True when the shorter name is contained in the longer one."""
+    stored_tokens = _party_tokens(stored)
+    found_tokens = _party_tokens(found)
+    if not stored_tokens or not found_tokens:
+        return False
+    smaller, larger = (
+        (stored_tokens, found_tokens)
+        if len(stored_tokens) <= len(found_tokens)
+        else (found_tokens, stored_tokens)
+    )
+    return smaller.issubset(larger)
+
+
+def _parse_amount(raw: str) -> Optional[float]:
+    text = (raw or "").strip().replace(" ", "")
+    if not text:
+        return None
+    if "," in text and "." in text:
+        if text.rfind(",") > text.rfind("."):
+            text = text.replace(".", "").replace(",", ".")
+        else:
+            text = text.replace(",", "")
+    elif "," in text:
+        text = text.replace(".", "").replace(",", ".")
+    elif text.count(".") > 1 or re.fullmatch(r"\d{1,3}(\.\d{3})+", text):
+        text = text.replace(".", "")
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    if value <= 0:
+        return None
+    return value
+
+
+def _values_close(left: float, right: float, *, absolute: float, relative: float) -> bool:
+    gap = abs(left - right)
+    return gap <= max(absolute, relative * max(left, right))
+
+
+def _row_matches_value(row, identity: ActaIdentity) -> bool:
+    if identity.amount_smmlv is not None:
+        stored = getattr(row, "amount_smmlv", None)
+        if stored is not None and _values_close(
+            float(stored), identity.amount_smmlv, absolute=0.5, relative=0.002
+        ):
+            return True
+    if identity.amount_cop is not None:
+        stored = getattr(row, "amount", None)
+        if stored is not None and _values_close(
+            float(stored), identity.amount_cop, absolute=1000, relative=0.005
+        ):
+            return True
+    return False
+
+
+def match_rows_by_entity_and_value(experiences, identity: ActaIdentity) -> ContractMatch:
+    """Attach an acta to the RUP row with the same entity and the same value.
+
+    When that value is shared by more than one row, the contractor must match too.
+    """
+    if not (identity.entity or "").strip():
+        return ContractMatch(status="unmatched", detail="No se leyó la entidad en el acta.")
+    if identity.amount_smmlv is None and identity.amount_cop is None:
+        return ContractMatch(status="unmatched", detail="No se leyó el valor en el acta.")
+
+    candidates = [
+        row
+        for row in experiences
+        if same_party(getattr(row, "contracting_entity", None) or "", identity.entity or "")
+        and _row_matches_value(row, identity)
+    ]
+    if not candidates:
+        return ContractMatch(
+            status="unmatched",
+            detail="Ningún contrato del RUP tiene esa entidad y ese valor.",
+        )
+    if len(candidates) == 1:
+        return ContractMatch(status="assigned", rows=candidates)
+
+    if (identity.contractor or "").strip():
+        narrowed = [
+            row
+            for row in candidates
+            if same_party(getattr(row, "contractor_name", None) or "", identity.contractor or "")
+        ]
+        if len(narrowed) == 1:
+            return ContractMatch(status="assigned", rows=narrowed)
+        if len(narrowed) > 1:
+            labels = sorted(
+                {(getattr(row, "contract_number", None) or "").strip() for row in narrowed}
+            )
+            return ContractMatch(
+                status="ambiguous",
+                rows=narrowed,
+                detail="La entidad, el valor y el contratista coinciden con más de un contrato: "
+                + ", ".join(label for label in labels if label),
+            )
+    labels = sorted({(getattr(row, "contract_number", None) or "").strip() for row in candidates})
+    return ContractMatch(
+        status="ambiguous",
+        rows=candidates,
+        detail="El valor coincide con más de un contrato de esa entidad: "
+        + ", ".join(label for label in labels if label),
+    )
+
+
+def extract_acta_parties_and_value(text: str) -> tuple[Optional[str], Optional[str], Optional[float], Optional[float]]:
+    """Entity, contractor, SMMLV and pesos printed on an acta."""
+    cleaned = re.sub(r"[ \t]+", " ", text or "")
+    entity = None
+    entity_match = _ENTITY_RE.search(cleaned)
+    if entity_match:
+        entity = re.sub(r"\s+", " ", entity_match.group(1)).strip(" .,:;-")[:180] or None
+    contractor = None
+    contractor_match = _CONTRACTOR_RE.search(cleaned)
+    if contractor_match:
+        contractor = re.sub(r"\s+", " ", contractor_match.group(1)).strip(" .,:;-")[:180] or None
+    smmlv = None
+    smmlv_match = _SMMLV_RE.search(cleaned)
+    if smmlv_match:
+        smmlv = _parse_amount(smmlv_match.group(1))
+    pesos = None
+    pesos_match = _PESOS_RE.search(cleaned)
+    if pesos_match:
+        pesos = _parse_amount(pesos_match.group(1))
+    return entity, contractor, smmlv, pesos
+
+
 def extract_contract_number_from_text(text: str) -> Optional[str]:
     cleaned = re.sub(r"[ \t]+", " ", text or "")
     for pattern in _CONTRACT_RES:
@@ -170,9 +340,14 @@ def read_acta_identity(content: bytes) -> ActaIdentity:
         objeto = extract_specific_experience_from_text(native)
         if not objeto:
             objeto = extract_objeto_from_text_with_llm(native)
+        entity, contractor, smmlv, pesos = extract_acta_parties_and_value(native)
         return ActaIdentity(
             contract_number=extract_contract_number_from_text(native),
             object_text=objeto,
+            entity=entity,
+            contractor=contractor,
+            amount_smmlv=smmlv,
+            amount_cop=pesos,
         )
     return _vision_identity(content)
 
@@ -200,9 +375,13 @@ def _vision_identity(content: bytes) -> ActaIdentity:
             "type": "text",
             "text": (
                 "Este PDF es un certificado o acta de un contrato público colombiano. "
-                "Devuelve JSON: {\"contract_number\": \"número y año\", \"objeto\": \"texto\"}. "
+                "Devuelve JSON: {\"contract_number\": \"número y año\", \"objeto\": \"texto\", "
+                "\"entity\": \"entidad contratante\", \"contractor\": \"contratista\", "
+                "\"value_smmlv\": number|null, \"value_cop\": number|null}. "
                 "contract_number es el número del contrato, con el año si aparece. "
-                "No uses la cédula, el NIT ni el valor. "
+                "No uses la cédula ni el NIT como número. "
+                "entity es la entidad contratante. contractor es quien ejecutó el contrato. "
+                "value_smmlv es el valor en SMMLV si está escrito. value_cop es el valor en pesos si está escrito. "
                 "objeto es la frase de en qué consistió el contrato, no la lista numerada de obras. "
                 "Si falta un dato, usa null. No inventes."
             ),
@@ -232,7 +411,7 @@ def _vision_identity(content: bytes) -> ActaIdentity:
                 {"role": "user", "content": user_content},
             ],
             temperature=0.0,
-            max_tokens=700,
+            max_tokens=900,
             response_format={"type": "json_object"},
         )
         payload = json.loads(response.choices[0].message.content or "{}")
@@ -249,4 +428,27 @@ def _vision_identity(content: bytes) -> ActaIdentity:
         if cleaned_number and not contract_parts(cleaned_number)[0]:
             cleaned_number = None
     cleaned_object = _clean_objeto(objeto) if isinstance(objeto, str) else None
-    return ActaIdentity(contract_number=cleaned_number, object_text=cleaned_object)
+
+    def _text_field(key: str) -> Optional[str]:
+        raw = payload.get(key)
+        if not isinstance(raw, str):
+            return None
+        cleaned = re.sub(r"\s+", " ", raw).strip(" .,:;-")
+        return cleaned[:180] or None
+
+    def _number_field(key: str) -> Optional[float]:
+        raw = payload.get(key)
+        if isinstance(raw, (int, float)) and raw > 0:
+            return float(raw)
+        if isinstance(raw, str):
+            return _parse_amount(raw)
+        return None
+
+    return ActaIdentity(
+        contract_number=cleaned_number,
+        object_text=cleaned_object,
+        entity=_text_field("entity"),
+        contractor=_text_field("contractor"),
+        amount_smmlv=_number_field("value_smmlv"),
+        amount_cop=_number_field("value_cop"),
+    )
