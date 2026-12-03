@@ -95,6 +95,7 @@ class ContractMatch:
     status: str
     rows: list = field(default_factory=list)
     detail: str = ""
+    reason: str = ""
 
 
 def _fold(value: str) -> str:
@@ -252,7 +253,7 @@ def match_rows_by_entity_and_value(experiences, identity: ActaIdentity) -> Contr
             detail="Ningún contrato del RUP tiene esa entidad y ese valor.",
         )
     if len(candidates) == 1:
-        return ContractMatch(status="assigned", rows=candidates)
+        return ContractMatch(status="assigned", rows=candidates, reason="entity_value")
 
     if (identity.contractor or "").strip():
         narrowed = [
@@ -261,7 +262,7 @@ def match_rows_by_entity_and_value(experiences, identity: ActaIdentity) -> Contr
             if same_party(getattr(row, "contractor_name", None) or "", identity.contractor or "")
         ]
         if len(narrowed) == 1:
-            return ContractMatch(status="assigned", rows=narrowed)
+            return ContractMatch(status="assigned", rows=narrowed, reason="entity_value")
         if len(narrowed) > 1:
             labels = sorted(
                 {(getattr(row, "contract_number", None) or "").strip() for row in narrowed}
@@ -278,6 +279,97 @@ def match_rows_by_entity_and_value(experiences, identity: ActaIdentity) -> Contr
         rows=candidates,
         detail="El valor coincide con más de un contrato de esa entidad: "
         + ", ".join(label for label in labels if label),
+    )
+
+
+_NAME_STOP = _PARTY_STOP | {
+    "CERT",
+    "CERTIFICACION",
+    "CER",
+    "OBRA",
+    "CONSORCIO",
+    "CONTRATO",
+    "NUMERO",
+    "PDF",
+    "DIC",
+    "LOCAL",
+    "ALCALDIA",
+    "OT",
+    "SOPORTES",
+    "CON",
+}
+
+
+def _filename_tokens(filename: str) -> list[str]:
+    folded = re.sub(r"[^A-Z0-9]+", " ", _fold(filename))
+    return [token for token in folded.split() if token not in _NAME_STOP and len(token) >= 3]
+
+
+def _filename_phrases(tokens: list[str]) -> list[str]:
+    phrases = [f"{tokens[index]} {tokens[index + 1]}" for index in range(len(tokens) - 1)]
+    phrases.extend(token for token in tokens if len(token) >= 5)
+    return sorted(set(phrases), key=len, reverse=True)
+
+
+def _row_name_blob(row) -> str:
+    return _fold(
+        " ".join(
+            [
+                getattr(row, "contractor_name", None) or "",
+                getattr(row, "contracting_entity", None) or "",
+            ]
+        )
+    )
+
+
+def _labels(rows) -> str:
+    labels = sorted({(getattr(row, "contract_number", None) or "").strip() for row in rows})
+    labels = [label for label in labels if label]
+    if len(labels) > 6:
+        return ", ".join(labels[:6]) + f" y {len(labels) - 6} más"
+    return ", ".join(labels)
+
+
+def match_rows_by_document_name(experiences, filename: str, identity: ActaIdentity) -> ContractMatch:
+    """Use a distinctive name in the file, such as the consortium, when it hits one row."""
+    phrases = _filename_phrases(_filename_tokens(filename))
+    if not phrases:
+        return ContractMatch(
+            status="unmatched",
+            detail="El nombre del archivo no identifica un contrato del RUP.",
+        )
+    best_phrase = ""
+    best_hits: list = []
+    for phrase in phrases:
+        hits = [row for row in experiences if phrase in _row_name_blob(row)]
+        if not hits:
+            continue
+        if (
+            not best_hits
+            or len(hits) < len(best_hits)
+            or (len(hits) == len(best_hits) and len(phrase) > len(best_phrase))
+        ):
+            best_phrase = phrase
+            best_hits = hits
+    if not best_hits:
+        return ContractMatch(
+            status="unmatched",
+            detail="Ningún contrato del RUP coincide con el nombre del archivo.",
+        )
+    if len(best_hits) > 1 and (
+        identity.amount_smmlv is not None or identity.amount_cop is not None
+    ):
+        valued = [row for row in best_hits if _row_matches_value(row, identity)]
+        if len(valued) == 1:
+            return ContractMatch(status="assigned", rows=valued, reason="name")
+        if valued:
+            best_hits = valued
+    if len(best_hits) == 1:
+        return ContractMatch(status="assigned", rows=best_hits, reason="name")
+    return ContractMatch(
+        status="ambiguous",
+        rows=best_hits,
+        detail=f"El archivo coincide con más de un contrato ({best_phrase.title()}): {_labels(best_hits)}.",
     )
 
 
@@ -341,7 +433,7 @@ def read_acta_identity(content: bytes) -> ActaIdentity:
         if not objeto:
             objeto = extract_objeto_from_text_with_llm(native)
         entity, contractor, smmlv, pesos = extract_acta_parties_and_value(native)
-        return ActaIdentity(
+        identity = ActaIdentity(
             contract_number=extract_contract_number_from_text(native),
             object_text=objeto,
             entity=entity,
@@ -349,6 +441,16 @@ def read_acta_identity(content: bytes) -> ActaIdentity:
             amount_smmlv=smmlv,
             amount_cop=pesos,
         )
+        if identity.entity or identity.amount_smmlv is not None or identity.amount_cop is not None:
+            return identity
+        vision = _vision_identity(content)
+        identity.entity = vision.entity
+        identity.contractor = identity.contractor or vision.contractor
+        identity.amount_smmlv = vision.amount_smmlv
+        identity.amount_cop = vision.amount_cop
+        identity.contract_number = identity.contract_number or vision.contract_number
+        identity.object_text = identity.object_text or vision.object_text
+        return identity
     return _vision_identity(content)
 
 

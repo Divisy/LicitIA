@@ -6,6 +6,7 @@ from app.services.acta_assignment import (
     extract_contract_number_from_filename,
     extract_contract_number_from_text,
     match_contract_rows,
+    match_rows_by_document_name,
     match_rows_by_entity_and_value,
     same_contract,
 )
@@ -120,6 +121,45 @@ def test_repeated_value_uses_the_contractor():
     )
     assert result.status == "assigned"
     assert result.rows[0].contract_number == "RUP-117"
+
+
+def test_filename_consortium_selects_the_only_matching_row():
+    rows = [
+        _rup_row(
+            "RUP-126",
+            "INSTITUTO DE DESARROLLO URBANO",
+            31548.26,
+            contractor="GV GARCIA VILLA INGENIEROS SAS - CONSORCIO SANTA MARIA 2014",
+        ),
+        _rup_row(
+            "RUP-127",
+            "FONDO DE DESARROLLO LOCAL DE USAQUEN",
+            3731.53,
+            contractor="GV GARCIA VILLA INGENIEROS SAS - CONSORCIO SAN JUAN",
+        ),
+    ]
+    result = match_rows_by_document_name(
+        rows,
+        "CERT.SANTA MARIA DIC.03.pdf",
+        ActaIdentity(),
+    )
+    assert result.status == "assigned"
+    assert result.rows[0].contract_number == "RUP-126"
+
+
+def test_a_consortium_shared_by_two_rows_is_not_assigned():
+    rows = [
+        _rup_row("RUP-118", "SECRETARIA DE EDUCACION", 836.55, contractor="CONSORCIO VIVIENDA ESCOLAR 2009"),
+        _rup_row("RUP-122", "SECRETARIA DE EDUCACION", 836.55, contractor="CONSORCIO VIVIENDA ESCOLAR 2009"),
+    ]
+    result = match_rows_by_document_name(
+        rows,
+        "CER.CONSORCIO VIVIENDA ESCOLAR (2).pdf",
+        ActaIdentity(),
+    )
+    assert result.status == "ambiguous"
+    assert "RUP-118" in result.detail
+    assert "RUP-122" in result.detail
 
 
 def test_repeated_value_without_a_single_contractor_stays_unassigned():

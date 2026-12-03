@@ -419,6 +419,7 @@ async def assign_acta_by_contract_number(
     from app.services.acta_assignment import (
         extract_contract_number_from_filename,
         match_contract_rows,
+        match_rows_by_document_name,
         match_rows_by_entity_and_value,
         read_acta_identity,
     )
@@ -456,7 +457,16 @@ async def assign_acta_by_contract_number(
     elif file_match and file_match.status in {"assigned", "ambiguous"}:
         match, used_number = file_match, filename_number
     else:
-        match = match_rows_by_entity_and_value(rows, identity)
+        value_match = match_rows_by_entity_and_value(rows, identity)
+        name_match = match_rows_by_document_name(rows, filename, identity)
+        if value_match.status == "assigned":
+            match = value_match
+        elif name_match.status == "assigned":
+            match = name_match
+        elif name_match.status == "ambiguous":
+            match = name_match
+        else:
+            match = value_match
         used_number = None
         if match.status == "assigned":
             used_number = (getattr(match.rows[0], "contract_number", None) or "").strip() or None
@@ -491,7 +501,9 @@ async def assign_acta_by_contract_number(
         if label and label not in numbers:
             numbers.append(label)
     detail = "Acta guardada en " + ", ".join(numbers)
-    if used_number and used_number not in {pdf_number, filename_number}:
+    if match.reason == "name":
+        detail += ". Se cruzó por el nombre del archivo."
+    elif match.reason == "entity_value":
         detail += ". Se cruzó por la entidad y el valor."
     if not identity.object_text:
         detail += ". No se leyó el objeto."
