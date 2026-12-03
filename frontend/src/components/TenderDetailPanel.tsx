@@ -1255,6 +1255,11 @@ const TenderDetailPanel: React.FC<TenderDetailPanelProps> = ({
                 ? 'Tu empresa debe cumplir estos indicadores de capacidad financiera y organizacional para participar. Los valores dependen del tamaño del contrato según su presupuesto oficial.'
                 : 'Tu empresa debe cumplir estos indicadores de capacidad financiera y organizacional para participar en la licitación.'}
             </p>
+            {requirements?.financial_fit && (
+              <p className="tender-detail-panel__financial-intro">
+                {requirements.financial_fit.detail}
+              </p>
+            )}
 
             {dualBudgetRanges && (
               <div className="tender-detail-panel__financial-range-note" role="note">
@@ -1299,6 +1304,28 @@ const TenderDetailPanel: React.FC<TenderDetailPanelProps> = ({
                       <span className="tender-detail-panel__experience-metric-label">
                         {item.label}
                       </span>
+                      {(() => {
+                        const fit = requirements?.financial_fit?.indicators.find(
+                          (row) => row.key === item.key
+                        )
+                        if (!fit) return null
+                        const tagType =
+                          fit.status === 'cumple' ? 'green' : fit.status === 'no_cumple' ? 'red' : 'gray'
+                        const tagLabel =
+                          fit.status === 'cumple'
+                            ? 'Cumple'
+                            : fit.status === 'no_cumple'
+                              ? 'No cumple'
+                              : 'No se puede afirmar'
+                        return (
+                          <>
+                            <Tag type={tagType} size="sm">
+                              {tagLabel}
+                            </Tag>
+                            <span className="tender-detail-panel__financial-metric-hint">{fit.detail}</span>
+                          </>
+                        )
+                      })()}
                       {descriptionHint && (
                         <span className="tender-detail-panel__financial-metric-hint">
                           {descriptionHint}

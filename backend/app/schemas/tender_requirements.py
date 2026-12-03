@@ -24,6 +24,19 @@ class TenderRequirementSectionResponse(BaseModel):
     items: List[TenderRequirementItemResponse]
 
 
+class FinancialIndicatorFitResponse(BaseModel):
+    key: str
+    status: str
+    company_value: Optional[float] = None
+    detail: str
+
+
+class FinancialFitResponse(BaseModel):
+    status: str
+    detail: str
+    indicators: List[FinancialIndicatorFitResponse] = []
+
+
 class TenderRequirementsResponse(BaseModel):
     tender_id: UUID
     tender_external_id: str
@@ -32,3 +45,4 @@ class TenderRequirementsResponse(BaseModel):
     sections: List[TenderRequirementSectionResponse]
     warnings: List[str] = []
     cached: bool = False
+    financial_fit: Optional[FinancialFitResponse] = None

@@ -862,12 +862,27 @@ def _requirements_response_from_payload(
     *,
     extracted_at: datetime,
     cached: bool,
+    capacity=None,
+    include_financial_fit: bool = False,
 ) -> TenderRequirementsResponse:
     shown = present_general_experience_smmlv(
         payload,
         tender_amount=float(tender.amount) if tender.amount is not None else None,
         publication_date=tender.publication_date,
     )
+    financial_fit = None
+    if include_financial_fit:
+        from app.schemas.tender_requirements import FinancialFitResponse
+        from app.services.financial_fit import evaluate_financial_fit
+
+        budget = float(tender.amount) if tender.amount is not None else None
+        financial_fit = FinancialFitResponse(
+            **evaluate_financial_fit(
+                shown.get("sections") or [],
+                capacity,
+                official_budget=budget,
+            )
+        )
     return TenderRequirementsResponse(
         tender_id=tender.id,
         tender_external_id=tender.external_id,
@@ -884,6 +899,7 @@ def _requirements_response_from_payload(
         ],
         warnings=shown.get("warnings", []),
         cached=cached,
+        financial_fit=financial_fit,
     )
 
 
@@ -927,6 +943,7 @@ def _keep_page_readings(db: Session, tender_id: UUID, payload: dict) -> dict:
 async def get_tender_requirements(
     tender_id: UUID,
     refresh: bool = Query(False, description="Recompute requirements from stored documents"),
+    owner_email: Optional[str] = Query(None, description="Registered user email"),
     db: Session = Depends(get_db),
 ):
     """Return extracted participation requirements (US 1.5)."""
@@ -938,6 +955,16 @@ async def get_tender_requirements(
     ).first()
     if not tender:
         raise HTTPException(status_code=404, detail="Tender not found")
+
+    from app.services.rup_import import normalize_owner_email
+
+    email = normalize_owner_email(owner_email)
+    capacity = None
+    if email:
+        from app.models.company_capacity import CompanyCapacity
+
+        capacity = db.query(CompanyCapacity).filter(CompanyCapacity.owner_email == email).first()
+    fit_kwargs = {"capacity": capacity, "include_financial_fit": bool(email)}
 
     if refresh:
         try:
@@ -966,6 +993,7 @@ async def get_tender_requirements(
             payload,
             extracted_at=cached.extracted_at,
             cached=True,
+            **fit_kwargs,
         )
     if not refresh:
         _schedule_tender_detail_read(tender.id)
@@ -1010,6 +1038,7 @@ async def get_tender_requirements(
                     payload,
                     extracted_at=cached.extracted_at,
                     cached=True,
+                    **fit_kwargs,
                 )
             had_general = general_experience_reading_is_final(payload)
             had_specific = specific_experience_reading_is_final(payload)
@@ -1026,12 +1055,14 @@ async def get_tender_requirements(
                     payload,
                     extracted_at=record.extracted_at,
                     cached=False,
+                    **fit_kwargs,
                 )
             return _requirements_response_from_payload(
                 tender,
                 payload,
                 extracted_at=cached.extracted_at,
                 cached=True,
+                **fit_kwargs,
             )
 
     if cached and cached.requirements_json and (
@@ -1071,5 +1102,6 @@ async def get_tender_requirements(
         payload,
         extracted_at=record.extracted_at,
         cached=False,
+        **fit_kwargs,
     )
 

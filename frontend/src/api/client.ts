@@ -414,6 +414,19 @@ export interface TenderRequirementSection {
   items: TenderRequirementItem[];
 }
 
+export interface FinancialIndicatorFit {
+  key: string;
+  status: 'cumple' | 'no_cumple' | 'no_se_puede_afirmar';
+  company_value: number | null;
+  detail: string;
+}
+
+export interface FinancialFit {
+  status: 'cumple' | 'no_cumple' | 'no_se_puede_afirmar' | 'sin_rup';
+  detail: string;
+  indicators: FinancialIndicatorFit[];
+}
+
 export interface TenderRequirements {
   tender_id: string;
   tender_external_id: string;
@@ -422,15 +435,20 @@ export interface TenderRequirements {
   sections: TenderRequirementSection[];
   warnings: string[];
   cached: boolean;
+  financial_fit?: FinancialFit | null;
 }
 
 export async function getTenderRequirements(
   tenderId: string,
   refresh = false
 ): Promise<TenderRequirements> {
+  const params: Record<string, string | boolean> = {};
+  if (refresh) params.refresh = true;
+  const email = getSessionEmail();
+  if (email) params.owner_email = email;
   const response = await client.get<TenderRequirements>(
     `/tenders/${tenderId}/requirements`,
-    { params: refresh ? { refresh: true } : undefined }
+    { params }
   );
   return response.data;
 }
