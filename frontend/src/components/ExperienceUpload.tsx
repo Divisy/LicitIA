@@ -58,7 +58,7 @@ const ExperienceUpload: React.FC<ExperienceUploadProps> = ({
   }
 
   const handleUpload = async () => {
-    if (!file || !companyName.trim()) return
+    if (!file) return
 
     const confirmed = window.confirm(
       'Esto actualiza la experiencia y los indicadores con este certificado. ¿Continuar?'
@@ -69,7 +69,7 @@ const ExperienceUpload: React.FC<ExperienceUploadProps> = ({
     setMessage(null)
 
     try {
-      const result = await importRup(file, companyName.trim())
+      const result = await importRup(file, companyName.trim() || 'Mi Empresa')
       const extras: string[] = []
       if (result.capacity.liquidez != null) extras.push(`liquidez ${result.capacity.liquidez}`)
       if (result.capacity.endeudamiento != null) extras.push(`endeudamiento ${result.capacity.endeudamiento}`)
@@ -142,7 +142,7 @@ const ExperienceUpload: React.FC<ExperienceUploadProps> = ({
                 type="button"
                 size="lg"
                 onClick={handleUpload}
-                disabled={!file || uploading || !companyName.trim()}
+                disabled={!file || uploading}
                 renderIcon={Upload}
                 className="experience-upload-button"
               >
