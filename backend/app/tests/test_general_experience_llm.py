@@ -17,6 +17,7 @@ from app.services.general_experience import (
     general_experience_llm_is_saved,
     general_experience_reading_is_final,
     payload_for_general_experience_reading,
+    pliego_sections_are_saved,
     _printed_page_span,
 )
 from app.services.tender_requirements.llm_extraction import (
@@ -485,6 +486,25 @@ def test_a_failed_page_reading_is_retried(_text, _pages, _vision):
     existing = {"general_experience_llm": True, "sections": []}
 
     assert finish_focused_reading(pliego, "CO1.REQ.1", existing) is None
+
+
+def test_experience_alone_does_not_count_as_the_pliego_sections():
+    experience_only = {
+        "sections": [
+            {"key": "experiencia_general"},
+            {"key": "experiencia_especifica"},
+        ]
+    }
+    assert pliego_sections_are_saved(experience_only) is False
+    assert pliego_sections_are_saved(
+        {
+            "sections": [
+                {"key": "experiencia_general"},
+                {"key": "indicadores_financieros"},
+                {"key": "sistema_puntos"},
+            ]
+        }
+    ) is True
 
 
 def test_a_running_drain_makes_the_batch_wait_for_the_next_pass():

@@ -707,6 +707,12 @@ def _persist(db: Session, tender: Tender, payload: dict) -> None:
     record.extracted_at = datetime.utcnow()
 
 
+def pliego_sections_are_saved(payload: Optional[dict]) -> bool:
+    """Financial indicators and the scoring table are stored, separate from experience."""
+    keys = {section.get("key") for section in (payload or {}).get("sections") or []}
+    return "indicadores_financieros" in keys and "sistema_puntos" in keys
+
+
 def _specific_reading_is_final(payload: Optional[dict]) -> bool:
     from app.services.pliego_specific_experience import specific_experience_reading_is_final
 
@@ -733,6 +739,7 @@ def _pending_tender_ids(db: Session) -> list:
         for tender in tenders
         if not general_experience_reading_is_final(stored.get(tender.id))
         or not _specific_reading_is_final(stored.get(tender.id))
+        or not pliego_sections_are_saved(stored.get(tender.id))
     ]
 
 
@@ -745,7 +752,11 @@ def _read_one(db: Session, tender_id) -> str:
             db.commit()
             return "skipped"
         existing = _stored_payload(db, tender_id)
-        if general_experience_reading_is_final(existing) and _specific_reading_is_final(existing):
+        if (
+            general_experience_reading_is_final(existing)
+            and _specific_reading_is_final(existing)
+            and pliego_sections_are_saved(existing)
+        ):
             db.commit()
             return "skipped"
         snapshot = _StoredPliego(pliego)
@@ -754,7 +765,11 @@ def _read_one(db: Session, tender_id) -> str:
 
         tender = db.query(Tender).filter(Tender.id == tender_id).one()
         existing = _stored_payload(db, tender_id)
-        if general_experience_reading_is_final(existing) and _specific_reading_is_final(existing):
+        if (
+            general_experience_reading_is_final(existing)
+            and _specific_reading_is_final(existing)
+            and pliego_sections_are_saved(existing)
+        ):
             db.commit()
             return "skipped"
         payload = existing
@@ -777,6 +792,33 @@ def _read_one(db: Session, tender_id) -> str:
                 logger.info("Specific experience call failed for %s; kept the previous read", external_id)
                 return "failed"
             payload = updated
+        if not pliego_sections_are_saved(payload):
+            from app.services.tender_requirements.service import build_tender_requirements
+
+            saved_general = (
+                _general_experience_section(payload)
+                if general_experience_reading_is_final(payload)
+                else None
+            )
+            saved_specific = None
+            saved_specific_source = None
+            if _specific_reading_is_final(payload):
+                saved_specific = next(
+                    (
+                        section
+                        for section in payload.get("sections") or []
+                        if section.get("key") == "experiencia_especifica"
+                    ),
+                    None,
+                )
+                saved_specific_source = payload.get("specific_experience_source")
+            payload = build_tender_requirements(
+                tender,
+                focused_general_section=saved_general,
+                focused_general_source=payload.get("general_experience_source") if saved_general else None,
+                focused_specific_section=saved_specific,
+                focused_specific_source=saved_specific_source,
+            )
         _persist(db, tender, payload)
         db.commit()
         logger.info(
