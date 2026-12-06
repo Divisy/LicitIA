@@ -50,6 +50,7 @@ from app.services.tender_requirements.service import (
     build_tender_requirements,
     financial_requirements_are_saved,
     persist_tender_requirements,
+    pliego_text_needs_reread,
     requirements_cache_is_stale,
 )
 from app.services.experience_matching import match_tender_against_experiences
@@ -95,7 +96,7 @@ def _read_tender_detail(tender_id: UUID) -> None:
                 .first()
             )
             payload = record.requirements_json if record is not None else None
-            if not financial_requirements_are_saved(payload):
+            if not financial_requirements_are_saved(payload) or pliego_text_needs_reread(payload):
                 saved_general = None
                 saved_general_source = None
                 saved_specific = None
@@ -1014,6 +1015,7 @@ async def get_tender_requirements(
             not general_experience_reading_is_final(payload)
             or not specific_experience_reading_is_final(payload)
             or not financial_requirements_are_saved(payload)
+            or pliego_text_needs_reread(payload)
         ):
             _schedule_tender_detail_read(tender.id)
         return _requirements_response_from_payload(

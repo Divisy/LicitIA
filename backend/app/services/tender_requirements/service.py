@@ -119,8 +119,14 @@ def build_tender_requirements(
     warnings: list[str] = []
 
     if pliego:
-        pliego_pages = extract_pdf_pages(pliego, storage)
-        pliego_raw = join_pages(pliego_pages) or extract_pdf_text(pliego, storage)
+        extension = (pliego.extension or "").lower().lstrip(".")
+        if not extension and pliego.file_name and "." in pliego.file_name:
+            extension = pliego.file_name.rsplit(".", 1)[-1].lower()
+        if extension == "pdf" or not extension:
+            pliego_pages = extract_pdf_pages(pliego, storage)
+            pliego_raw = join_pages(pliego_pages) or extract_pdf_text(pliego, storage)
+        else:
+            pliego_raw = extract_document_text(pliego, storage)
         pliego_text, pliego_notes = prepare_pliego_requirement_text(
             pliego_pages,
             pliego_raw,
@@ -356,6 +362,8 @@ def build_tender_requirements(
             saved_section=focused_specific_section,
             saved_source=focused_specific_source,
         )
+    if any("No se pudo extraer texto del pliego" in str(warning) for warning in warnings):
+        payload["pliego_text_reread"] = True
     return payload
 
 
@@ -391,6 +399,16 @@ def financial_requirements_are_saved(payload: Optional[dict]) -> bool:
     return any(
         section.get("key") == "indicadores_financieros"
         for section in (payload or {}).get("sections") or []
+    )
+
+
+def pliego_text_needs_reread(payload: Optional[dict]) -> bool:
+    """A Word pliego was stored without its text. Read it once more with the document reader."""
+    if not payload or payload.get("pliego_text_reread"):
+        return False
+    return any(
+        "No se pudo extraer texto del pliego" in str(warning)
+        for warning in payload.get("warnings") or []
     )
 
 

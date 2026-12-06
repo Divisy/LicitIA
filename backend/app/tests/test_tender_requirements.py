@@ -25,6 +25,7 @@ from app.services.tender_requirements.text_selection import (
 from app.services.tender_requirements.service import (
     build_tender_requirements,
     financial_requirements_are_saved,
+    pliego_text_needs_reread,
     requirements_cache_is_stale,
 )
 
@@ -701,6 +702,63 @@ def test_invias_pliego_extracts_general_and_specific_experience():
     assert "specific_scope" in specific_keys
     assert "specific_min_percentage" in specific_keys
     assert any(item["value"] == 70 for item in specific if item["key"] == "specific_min_percentage")
+
+
+def test_docx_pliego_is_read_as_text_for_financial_indicators(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "TENDER_REQUIREMENTS_USE_LLM", False)
+    monkeypatch.setattr(settings, "TENDER_REQUIREMENTS_SCORING_LLM_FALLBACK", False)
+    monkeypatch.setattr(
+        "app.services.tender_requirements.service.get_document_storage",
+        lambda: object(),
+    )
+    monkeypatch.setattr(
+        "app.services.tender_requirements.service.extract_document_text",
+        lambda document, storage: PLIEGO_SAMPLE,
+    )
+    monkeypatch.setattr(
+        "app.services.general_experience.replace_general_experience_with_focused_reading",
+        lambda payload, **kwargs: payload,
+    )
+
+    def fail_pdf(*args, **kwargs):
+        raise AssertionError("a Word pliego must not be read as a PDF")
+
+    monkeypatch.setattr("app.services.tender_requirements.service.extract_pdf_pages", fail_pdf)
+    tender = Tender(
+        id=uuid4(),
+        external_id="CO1.REQ.DOCX",
+        portfolio_id="portfolio-1",
+        source=TenderSource.SECOP_II,
+        entity_name="Entity",
+        object_text="Obra de mitigación",
+        state="Publicado",
+        process_url="https://example.com",
+    )
+    tender.documents = [
+        TenderDocument(
+            id=uuid4(),
+            tender_id=tender.id,
+            external_document_id="doc-1",
+            document_type="pliego_condiciones",
+            file_name="Proyecto Pliego.docx",
+            file_path="pliego.docx",
+            download_url="https://example.com/pliego.docx",
+            extension="docx",
+        )
+    ]
+    payload = build_tender_requirements(tender)
+    financial = next(section for section in payload["sections"] if section["key"] == "indicadores_financieros")
+    assert any(item["key"] == "liquidez_corriente" for item in financial["items"])
+    assert not any("No se pudo extraer texto del pliego" in warning for warning in payload["warnings"])
+
+
+def test_pliego_text_needs_reread_until_the_failed_read_is_marked():
+    warning = {"warnings": ["No se pudo extraer texto del pliego (Proyecto.docx)"]}
+    assert pliego_text_needs_reread(warning) is True
+    assert pliego_text_needs_reread({**warning, "pliego_text_reread": True}) is False
+    assert pliego_text_needs_reread({"warnings": []}) is False
 
 
 def test_financial_requirements_are_saved_only_with_the_section():
