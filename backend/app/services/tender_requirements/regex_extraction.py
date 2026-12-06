@@ -1015,6 +1015,62 @@ def _append_financial_supplements(
                 )
             )
 
+    return _apply_value_table_thresholds(items, normalized)
+
+
+_VALUE_TABLE_SPECS: tuple[tuple[str, str], ...] = (
+    ("liquidez_corriente", r"indice\s+de\s+liquidez"),
+    ("endeudamiento", r"(?:indice|nivel)\s+de\s+endeudamiento"),
+    ("cobertura_intereses", r"(?:razon\s+de\s+)?cobertura\s+de\s+intereses"),
+    ("rentabilidad_patrimonio", r"rentabilidad\s+(?:del|sobre(?:\s+el)?)\s+patrimonio"),
+    ("rentabilidad_activo", r"rentabilidad\s+del\s+activo"),
+)
+
+
+def _apply_value_table_thresholds(items: list[RequirementItem], normalized: str) -> list[RequirementItem]:
+    """Fill a later Indicador/Valor table when the formula section had no number."""
+    by_key = {item["key"]: item for item in items}
+    for key, label in _VALUE_TABLE_SPECS:
+        match = re.search(
+            label
+            + r"\s*((?:>=?)|(?:<=?)|≥|≤|mayor\s+o\s+igual(?:\s+a)?|menor\s+o\s+igual(?:\s+a)?)\s*"
+            + r"([0-9]+(?:[.,][0-9]+)?)",
+            normalized,
+        )
+        if not match:
+            continue
+        threshold = _parse_threshold(match.group(2))
+        if threshold is None:
+            continue
+        operator_text = match.group(1)
+        operator = "<=" if operator_text in {"<=", "≤"} or operator_text.startswith("menor") else ">="
+        spec = next(row for row in _FINANCIAL_INDICATOR_SPECS if row["key"] == key)
+        item = by_key.get(key)
+        if item is None:
+            item = _build_financial_indicator_item(
+                key=key,
+                label=str(spec["label"]),
+                formula=str(spec["formula"]),
+                operator=operator,
+                threshold=threshold,
+                threshold_note=None,
+                source_document=str(items[0].get("source_document") if items else "pliego_condiciones"),
+                source_document_id=None,
+                evidence=_snippet(normalized, match.start(), match.end() + 20),
+                confidence=0.93,
+            )
+            items.append(item)
+            by_key[key] = item
+            continue
+        value = item.get("value")
+        if not isinstance(value, dict) or value.get("threshold_by_range"):
+            continue
+        value["operator"] = operator
+        value["threshold"] = threshold
+        formula = str(value.get("formula") or item.get("label") or "")
+        item["display_value"] = f"{formula} {_format_threshold_display(operator, threshold)}".strip()
+        item["evidence"] = _snippet(normalized, match.start(), match.end() + 20)
+        item["confidence"] = 0.93
     return items
 
 

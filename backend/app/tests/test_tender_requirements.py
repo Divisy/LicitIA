@@ -25,6 +25,7 @@ from app.services.tender_requirements.text_selection import (
 from app.services.tender_requirements.service import (
     build_tender_requirements,
     financial_requirements_are_saved,
+    financial_thresholds_need_reread,
     pliego_text_needs_reread,
     requirements_cache_is_stale,
 )
@@ -752,6 +753,46 @@ def test_docx_pliego_is_read_as_text_for_financial_indicators(monkeypatch):
     financial = next(section for section in payload["sections"] if section["key"] == "indicadores_financieros")
     assert any(item["key"] == "liquidez_corriente" for item in financial["items"])
     assert not any("No se pudo extraer texto del pliego" in warning for warning in payload["warnings"])
+
+
+def test_value_table_fills_thresholds_the_formula_section_left_blank():
+    text = """
+    2.2.2.1 Indicadores de capacidad financiera
+    Liquidez Activo Corriente / Pasivo Corriente
+    Nivel de Endeudamiento Pasivo Total / Activo Total
+    Razón de Cobertura de Intereses Utilidad Operacional / Gastos Intereses
+
+    2.2.2.3. Indicadores financieros y organizacionales generales
+    Indicador Valor
+    Índice de liquidez ≥6.47
+    Índice de endeudamiento ≤ 0.466
+    Razón de cobertura de intereses ≥3.1
+    Rentabilidad del patrimonio ≥ 0,161
+    Rentabilidad del activo ≥ 0,072
+    """
+    items = extract_indicadores_financieros(text, "pliego_condiciones", None)
+    by_key = {item["key"]: item for item in items}
+    assert by_key["liquidez_corriente"]["value"]["threshold"] == 6.47
+    assert by_key["endeudamiento"]["value"]["threshold"] == 0.466
+    assert by_key["endeudamiento"]["value"]["operator"] == "<="
+    assert by_key["cobertura_intereses"]["value"]["threshold"] == 3.1
+    assert by_key["rentabilidad_patrimonio"]["value"]["threshold"] == 0.161
+    assert by_key["rentabilidad_activo"]["value"]["threshold"] == 0.072
+
+
+def test_formula_only_indicators_are_read_again_once():
+    payload = {
+        "sections": [
+            {
+                "key": "indicadores_financieros",
+                "items": [
+                    {"key": "liquidez_corriente", "value": {"formula": "AC / PC", "operator": ">="}},
+                ],
+            }
+        ]
+    }
+    assert financial_thresholds_need_reread(payload) is True
+    assert financial_thresholds_need_reread({**payload, "financial_thresholds_reread": True}) is False
 
 
 def test_pliego_text_needs_reread_until_the_failed_read_is_marked():

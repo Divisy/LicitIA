@@ -364,6 +364,8 @@ def build_tender_requirements(
         )
     if any("No se pudo extraer texto del pliego" in str(warning) for warning in warnings):
         payload["pliego_text_reread"] = True
+    if financial_thresholds_need_reread(payload):
+        payload["financial_thresholds_reread"] = True
     return payload
 
 
@@ -400,6 +402,37 @@ def financial_requirements_are_saved(payload: Optional[dict]) -> bool:
         section.get("key") == "indicadores_financieros"
         for section in (payload or {}).get("sections") or []
     )
+
+
+_NUMERIC_THRESHOLD_KEYS = frozenset(
+    {
+        "liquidez_corriente",
+        "endeudamiento",
+        "cobertura_intereses",
+        "rentabilidad_patrimonio",
+        "rentabilidad_activo",
+    }
+)
+
+
+def financial_thresholds_need_reread(payload: Optional[dict]) -> bool:
+    """The saved indicators are only formulas. Read the pliego once more for the value table."""
+    if not payload or payload.get("financial_thresholds_reread"):
+        return False
+    for section in payload.get("sections") or []:
+        if section.get("key") != "indicadores_financieros":
+            continue
+        for item in section.get("items") or []:
+            if item.get("key") not in _NUMERIC_THRESHOLD_KEYS:
+                continue
+            value = item.get("value") if isinstance(item.get("value"), dict) else {}
+            if (
+                value.get("threshold") is None
+                and not value.get("threshold_by_range")
+                and not value.get("threshold_note")
+            ):
+                return True
+    return False
 
 
 def pliego_text_needs_reread(payload: Optional[dict]) -> bool:
