@@ -2,14 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
 import { getTender, Tender } from '../api/client'
 import {
-  addFavoriteTender,
   FAVORITES_CHANGED_EVENT,
   FavoriteTenderRef,
   isFavoriteTender,
   loadFavoriteRefs,
+  pullFavoriteRefsFromServer,
   removeFavoriteTender,
+  syncFavoritesAfterLogin,
   toggleFavoriteTender,
 } from '../utils/favoriteTendersStorage'
+import { getSessionEmail } from '../utils/userSession'
 
 export interface UnavailableFavorite {
   ref: FavoriteTenderRef
@@ -27,7 +29,15 @@ export function useFavoriteTenders() {
   }, [])
 
   const refreshFavoriteTenders = useCallback(async () => {
-    const currentRefs = loadFavoriteRefs()
+    const email = getSessionEmail()
+    let currentRefs = loadFavoriteRefs()
+    if (email) {
+      try {
+        currentRefs = await pullFavoriteRefsFromServer(email)
+      } catch (err) {
+        console.error('Failed to load favorites from server', err)
+      }
+    }
     setRefs(currentRefs)
 
     if (currentRefs.length === 0) {
@@ -69,6 +79,17 @@ export function useFavoriteTenders() {
   }, [])
 
   useEffect(() => {
+    const email = getSessionEmail()
+    if (!email) {
+      syncRefs()
+      return
+    }
+    pullFavoriteRefsFromServer(email)
+      .then((items) => setRefs(items))
+      .catch((err) => console.error('Failed to sync favorites on load', err))
+  }, [syncRefs])
+
+  useEffect(() => {
     const handleChange = () => syncRefs()
     window.addEventListener(FAVORITES_CHANGED_EVENT, handleChange)
     return () => window.removeEventListener(FAVORITES_CHANGED_EVENT, handleChange)
@@ -79,14 +100,15 @@ export function useFavoriteTenders() {
     [refs]
   )
 
-  const addFavorite = useCallback((tender: Tender) => {
-    const next = addFavoriteTender(tender)
+  const addFavorite = useCallback(async (tender: Tender) => {
+    const { addFavoriteTender } = await import('../utils/favoriteTendersStorage')
+    const next = await addFavoriteTender(tender)
     setRefs(next)
     return true
   }, [])
 
-  const removeFavorite = useCallback((tenderId: string) => {
-    const next = removeFavoriteTender(tenderId)
+  const removeFavorite = useCallback(async (tenderId: string) => {
+    const next = await removeFavoriteTender(tenderId)
     setRefs(next)
     setFavoriteTenders((current) => current.filter((tender) => tender.id !== tenderId))
     setUnavailableFavorites((current) =>
@@ -94,8 +116,8 @@ export function useFavoriteTenders() {
     )
   }, [])
 
-  const toggleFavorite = useCallback((tender: Tender) => {
-    const added = toggleFavoriteTender(tender)
+  const toggleFavorite = useCallback(async (tender: Tender) => {
+    const added = await toggleFavoriteTender(tender)
     setRefs(loadFavoriteRefs())
     return added
   }, [])

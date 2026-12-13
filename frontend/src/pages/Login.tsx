@@ -11,6 +11,7 @@ import {
 import { WatsonMachineLearning, ArrowRight, ArrowLeft } from '@carbon/icons-react'
 import { formatApiError, requestLoginCode, verifyLoginCode } from '../api/client'
 import { persistLeadSession } from '../utils/userSession'
+import { syncFavoritesAfterLogin } from '../utils/favoriteTendersStorage'
 import './Login.scss'
 
 const Login: React.FC = () => {
@@ -72,6 +73,11 @@ const Login: React.FC = () => {
         return
       }
       persistLeadSession(result.lead, { returning: true })
+      try {
+        await syncFavoritesAfterLogin(result.lead.email)
+      } catch {
+        // Favorites sync is best-effort; login still succeeds.
+      }
       navigate('/dashboard')
     } catch (err: unknown) {
       setError(formatApiError(err, 'Código incorrecto. Inténtalo de nuevo.'))
@@ -94,10 +100,10 @@ const Login: React.FC = () => {
               <h2 className="login-heading">Bienvenido de nuevo</h2>
               <p className="login-description">
                 {step === 'email'
-                  ? 'Ingresa tu correo y te enviamos un código de un solo uso.'
+                  ? 'Ingresa tu correo para obtener un código de un solo uso.'
                   : emailSent
                     ? `Enviamos un código a ${email}. Caduca en 10 minutos.`
-                    : 'El correo no se pudo enviar. Usa el código que aparece en pantalla.'}
+                    : 'Usa el código de la pantalla para entrar. Caduca en 10 minutos.'}
               </p>
             </div>
 
@@ -134,7 +140,7 @@ const Login: React.FC = () => {
                   disabled={loading}
                   className="login-button"
                 >
-                  {loading ? 'Enviando...' : 'Enviar código'}
+                  {loading ? 'Generando...' : 'Obtener código'}
                 </CarbonButton>
 
                 {unknownEmail && (
@@ -189,7 +195,7 @@ const Login: React.FC = () => {
                 {debugCode && !emailSent && (
                   <InlineNotification
                     kind="info"
-                    title="Usa este código"
+                    title="Tu código"
                     subtitle={debugCode}
                     lowContrast
                     className="login-notification"

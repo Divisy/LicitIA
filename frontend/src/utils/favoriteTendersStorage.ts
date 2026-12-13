@@ -1,4 +1,12 @@
 import type { Tender } from '../api/client'
+import {
+  addFavoriteTenderApi,
+  listFavoriteTenders,
+  mergeFavoriteTenders,
+  removeFavoriteTenderApi,
+  type FavoriteTenderRef as ApiFavoriteRef,
+} from '../api/client'
+import { getSessionEmail } from './userSession'
 
 export const FAVORITES_CHANGED_EVENT = 'licitia:favorites-changed'
 
@@ -10,7 +18,7 @@ export interface FavoriteTenderRef {
 }
 
 export function getUserEmail(): string {
-  return (localStorage.getItem('licitia_user_email') || '').trim().toLowerCase()
+  return getSessionEmail()
 }
 
 export function getFavoriteStorageKey(email?: string): string {
@@ -39,12 +47,66 @@ export function saveFavoriteRefs(refs: FavoriteTenderRef[], email?: string): voi
   window.dispatchEvent(new CustomEvent(FAVORITES_CHANGED_EVENT))
 }
 
+function toCacheRefs(items: ApiFavoriteRef[]): FavoriteTenderRef[] {
+  return items.map((item) => ({
+    tender_id: item.tender_id,
+    external_id: item.external_id,
+    reference: item.reference,
+    marked_at: item.marked_at,
+  }))
+}
+
+export async function pullFavoriteRefsFromServer(email?: string): Promise<FavoriteTenderRef[]> {
+  const resolved = (email || getUserEmail()).trim().toLowerCase()
+  if (!resolved) {
+    return loadFavoriteRefs()
+  }
+  const items = await listFavoriteTenders(resolved)
+  const refs = toCacheRefs(items)
+  saveFavoriteRefs(refs, resolved)
+  return refs
+}
+
+/** Merge browser-only favorites into the server list, then refresh the cache. */
+export async function syncFavoritesAfterLogin(email?: string): Promise<FavoriteTenderRef[]> {
+  const resolved = (email || getUserEmail()).trim().toLowerCase()
+  if (!resolved) {
+    return []
+  }
+  const local = loadFavoriteRefs(resolved)
+  if (local.length > 0) {
+    const merged = await mergeFavoriteTenders(local, resolved)
+    saveFavoriteRefs(toCacheRefs(merged), resolved)
+    return toCacheRefs(merged)
+  }
+  return pullFavoriteRefsFromServer(resolved)
+}
+
 export function isFavoriteTender(tenderId: string, email?: string): boolean {
   return loadFavoriteRefs(email).some((ref) => ref.tender_id === tenderId)
 }
 
-export function addFavoriteTender(tender: Tender, email?: string): FavoriteTenderRef[] {
-  const refs = loadFavoriteRefs(email)
+export async function addFavoriteTender(
+  tender: Tender,
+  email?: string
+): Promise<FavoriteTenderRef[]> {
+  const resolved = (email || getUserEmail()).trim().toLowerCase()
+  if (resolved) {
+    const created = await addFavoriteTenderApi(tender)
+    const refs = loadFavoriteRefs(resolved)
+    const next = [
+      {
+        tender_id: created.tender_id,
+        external_id: created.external_id,
+        reference: created.reference,
+        marked_at: created.marked_at,
+      },
+      ...refs.filter((ref) => ref.tender_id !== tender.id),
+    ]
+    saveFavoriteRefs(next, resolved)
+    return next
+  }
+  const refs = loadFavoriteRefs(resolved)
   if (refs.some((ref) => ref.tender_id === tender.id)) {
     return refs
   }
@@ -57,21 +119,38 @@ export function addFavoriteTender(tender: Tender, email?: string): FavoriteTende
     },
     ...refs,
   ]
-  saveFavoriteRefs(next, email)
+  saveFavoriteRefs(next, resolved)
   return next
 }
 
-export function removeFavoriteTender(tenderId: string, email?: string): FavoriteTenderRef[] {
-  const next = loadFavoriteRefs(email).filter((ref) => ref.tender_id !== tenderId)
-  saveFavoriteRefs(next, email)
+export async function removeFavoriteTender(
+  tenderId: string,
+  email?: string
+): Promise<FavoriteTenderRef[]> {
+  const resolved = (email || getUserEmail()).trim().toLowerCase()
+  if (resolved) {
+    try {
+      await removeFavoriteTenderApi(tenderId)
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status !== 404) {
+        throw err
+      }
+    }
+  }
+  const next = loadFavoriteRefs(resolved).filter((ref) => ref.tender_id !== tenderId)
+  saveFavoriteRefs(next, resolved)
   return next
 }
 
-export function toggleFavoriteTender(tender: Tender, email?: string): boolean {
+export async function toggleFavoriteTender(
+  tender: Tender,
+  email?: string
+): Promise<boolean> {
   if (isFavoriteTender(tender.id, email)) {
-    removeFavoriteTender(tender.id, email)
+    await removeFavoriteTender(tender.id, email)
     return false
   }
-  addFavoriteTender(tender, email)
+  await addFavoriteTender(tender, email)
   return true
 }

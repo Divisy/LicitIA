@@ -4,7 +4,18 @@ from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.scheduler import start_scheduler, shutdown_scheduler
 from app.core.logging import setup_logging, get_logger
-from app.api.v1 import health, tenders, subscriptions, experiences, leads, support, feedback, rup, auth
+from app.api.v1 import (
+    auth,
+    experiences,
+    favorites,
+    feedback,
+    health,
+    leads,
+    rup,
+    subscriptions,
+    support,
+    tenders,
+)
 from app.services.tender_ingestion import fetch_and_store_new_tenders
 from app.config import settings
 
@@ -143,6 +154,7 @@ app.include_router(leads.router, prefix="/api/v1", tags=["leads"])
 app.include_router(auth.router, prefix="/api/v1", tags=["auth"])
 app.include_router(support.router, prefix="/api/v1", tags=["support"])
 app.include_router(feedback.router, prefix="/api/v1", tags=["feedback"])
+app.include_router(favorites.router, prefix="/api/v1", tags=["favorites"])
 
 
 @app.post("/api/v1/internal/sync-secop", include_in_schema=False)

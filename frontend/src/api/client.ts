@@ -293,6 +293,67 @@ export async function getTender(id: string): Promise<Tender> {
   return response.data;
 }
 
+export interface FavoriteTenderRef {
+  tender_id: string;
+  external_id: string;
+  reference?: string | null;
+  marked_at: string;
+}
+
+export interface FavoriteListResponse {
+  items: FavoriteTenderRef[];
+}
+
+export async function listFavoriteTenders(
+  email?: string
+): Promise<FavoriteTenderRef[]> {
+  const params = withOwnerEmail(new URLSearchParams());
+  const resolved = (email || getSessionEmail()).trim().toLowerCase();
+  if (resolved && !params.get("owner_email")) {
+    params.set("owner_email", resolved);
+  }
+  const response = await client.get<FavoriteListResponse>(
+    `/favorites?${params.toString()}`
+  );
+  return response.data.items || [];
+}
+
+export async function mergeFavoriteTenders(
+  items: FavoriteTenderRef[],
+  email?: string
+): Promise<FavoriteTenderRef[]> {
+  const params = withOwnerEmail(new URLSearchParams());
+  const resolved = (email || getSessionEmail()).trim().toLowerCase();
+  if (resolved && !params.get("owner_email")) {
+    params.set("owner_email", resolved);
+  }
+  const response = await client.post<FavoriteListResponse>(
+    `/favorites/merge?${params.toString()}`,
+    { items }
+  );
+  return response.data.items || [];
+}
+
+export async function addFavoriteTenderApi(
+  tender: Tender
+): Promise<FavoriteTenderRef> {
+  const params = withOwnerEmail(new URLSearchParams());
+  const response = await client.post<FavoriteTenderRef>(
+    `/favorites?${params.toString()}`,
+    {
+      tender_id: tender.id,
+      external_id: tender.external_id,
+      reference: tender.reference,
+    }
+  );
+  return response.data;
+}
+
+export async function removeFavoriteTenderApi(tenderId: string): Promise<void> {
+  const params = withOwnerEmail(new URLSearchParams());
+  await client.delete(`/favorites/${tenderId}?${params.toString()}`);
+}
+
 export interface TenderDocument {
   id: string;
   tender_id: string;

@@ -35,40 +35,52 @@ const sampleTender: Tender = {
   updated_at: '2026-01-01T00:00:00.000Z',
 }
 
+vi.mock('../api/client', () => ({
+  listFavoriteTenders: vi.fn(async () => []),
+  mergeFavoriteTenders: vi.fn(async (items: unknown[]) => items),
+  addFavoriteTenderApi: vi.fn(async (tender: Tender) => ({
+    tender_id: tender.id,
+    external_id: tender.external_id,
+    reference: tender.reference,
+    marked_at: '2026-01-01T00:00:00.000Z',
+  })),
+  removeFavoriteTenderApi: vi.fn(async () => undefined),
+}))
+
 describe('favoriteTendersStorage', () => {
   beforeEach(() => {
     localStorage.clear()
     localStorage.setItem('licitia_user_email', 'usuario@empresa.com')
   })
 
-  it('stores favorites per user email', () => {
-    addFavoriteTender(sampleTender)
+  it('stores favorites per user email', async () => {
+    await addFavoriteTender(sampleTender)
 
     expect(loadFavoriteRefs()).toHaveLength(1)
     expect(isFavoriteTender(sampleTender.id)).toBe(true)
     expect(getFavoriteStorageKey()).toBe('licitia_favorite_tenders:usuario@empresa.com')
   })
 
-  it('toggles favorite state', () => {
-    expect(toggleFavoriteTender(sampleTender)).toBe(true)
+  it('toggles favorite state', async () => {
+    expect(await toggleFavoriteTender(sampleTender)).toBe(true)
     expect(isFavoriteTender(sampleTender.id)).toBe(true)
 
-    expect(toggleFavoriteTender(sampleTender)).toBe(false)
+    expect(await toggleFavoriteTender(sampleTender)).toBe(false)
     expect(isFavoriteTender(sampleTender.id)).toBe(false)
   })
 
-  it('removes a favorite by tender id', () => {
-    addFavoriteTender(sampleTender)
-    removeFavoriteTender(sampleTender.id)
+  it('removes a favorite by tender id', async () => {
+    await addFavoriteTender(sampleTender)
+    await removeFavoriteTender(sampleTender.id)
 
     expect(loadFavoriteRefs()).toHaveLength(0)
   })
 
-  it('dispatches change event when favorites update', () => {
+  it('dispatches change event when favorites update', async () => {
     const handler = vi.fn()
     window.addEventListener('licitia:favorites-changed', handler)
 
-    addFavoriteTender(sampleTender)
+    await addFavoriteTender(sampleTender)
 
     expect(handler).toHaveBeenCalledTimes(1)
   })
