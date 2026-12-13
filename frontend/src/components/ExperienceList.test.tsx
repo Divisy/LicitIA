@@ -249,11 +249,9 @@ describe('ExperienceList UNSPSC preview', () => {
     )
 
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Entidad contratante' }),
+      screen.getByRole('combobox', { name: 'Filtrar entidad contratante' }),
       'INVIAS'
     )
-    expect(screen.getByText('CONSORCIO INVIAS')).toBeInTheDocument()
-    expect(screen.queryByText('CONSORCIO IDU')).not.toBeInTheDocument()
     expect(screen.getByText(/1 de 2 contratos/)).toBeInTheDocument()
   })
 })

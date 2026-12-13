@@ -186,7 +186,7 @@ const ExperienceList: React.FC<ExperienceListProps> = ({
 
   const filtersActive = hasActiveExperienceFilters(filters)
   const visibleExperiences = filterExperiences(experiences, filters)
-  const { entities, typologies } = experienceFilterChoices(experiences)
+  const { entities, typologies, contractors } = experienceFilterChoices(experiences)
   const contractCount = experiences.length
   const visibleCount = visibleExperiences.length
   const pendingSpecificCount = visibleExperiences.filter(
@@ -364,78 +364,17 @@ const ExperienceList: React.FC<ExperienceListProps> = ({
           onClose={() => setUploadError(null)}
         />
       )}
-      <div className="experience-list-filters">
-        <Select
-          id="experience-filter-kind"
-          labelText="Tipo de contrato"
-          size="sm"
-          value={filters.contractKind}
-          onChange={(event) => setFilter('contractKind', event.target.value)}
-        >
-          <SelectItem value="" text="Todos" />
-          <SelectItem value="desconocido" text="No identificado" />
-          {EXPERIENCE_CONTRACT_KIND_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value} text={option.label} />
-          ))}
-        </Select>
-        <Select
-          id="experience-filter-entity"
-          labelText="Entidad contratante"
-          size="sm"
-          value={filters.entity}
-          onChange={(event) => setFilter('entity', event.target.value)}
-        >
-          <SelectItem value="" text="Todas" />
-          {entities.map((entity) => (
-            <SelectItem key={entity} value={entity} text={entity} />
-          ))}
-        </Select>
-        <Select
-          id="experience-filter-typology"
-          labelText="Tipología"
-          size="sm"
-          value={filters.typology}
-          onChange={(event) => setFilter('typology', event.target.value)}
-        >
-          <SelectItem value="" text="Todas" />
-          {typologies.map((typology) => (
-            <SelectItem key={typology} value={typology} text={typologyLabel(typology)} />
-          ))}
-        </Select>
-        <TextInput
-          id="experience-filter-date-from"
-          labelText="Finaliza desde"
-          type="date"
-          size="sm"
-          value={filters.dateFrom}
-          onChange={(event) => setFilter('dateFrom', event.target.value)}
-        />
-        <TextInput
-          id="experience-filter-date-to"
-          labelText="Finaliza hasta"
-          type="date"
-          size="sm"
-          value={filters.dateTo}
-          onChange={(event) => setFilter('dateTo', event.target.value)}
-        />
-        <TextInput
-          id="experience-filter-value-min"
-          labelText="Valor mínimo (SMMLV)"
-          type="number"
-          size="sm"
-          min={0}
-          value={filters.valueMin}
-          onChange={(event) => setFilter('valueMin', event.target.value)}
-        />
-        <TextInput
-          id="experience-filter-value-max"
-          labelText="Valor máximo (SMMLV)"
-          type="number"
-          size="sm"
-          min={0}
-          value={filters.valueMax}
-          onChange={(event) => setFilter('valueMax', event.target.value)}
-        />
+      <div className="experience-list-toolbar">
+        <p className="experience-list-count">
+        {filtersActive
+          ? `${visibleCount} de ${contractCount} contratos`
+          : `${contractCount} ${contractCount === 1 ? 'contrato' : 'contratos'}`}
+        {pendingSpecificCount > 0
+          ? ` · ${pendingSpecificCount} sin acta`
+          : visibleCount > 0
+            ? ' · experiencia específica completa'
+            : ''}
+      </p>
         {filtersActive && (
           <Button
             kind="ghost"
@@ -447,16 +386,6 @@ const ExperienceList: React.FC<ExperienceListProps> = ({
           </Button>
         )}
       </div>
-      <p className="experience-list-count">
-        {filtersActive
-          ? `${visibleCount} de ${contractCount} contratos`
-          : `${contractCount} ${contractCount === 1 ? 'contrato' : 'contratos'}`}
-        {pendingSpecificCount > 0
-          ? ` · ${pendingSpecificCount} sin acta`
-          : visibleCount > 0
-            ? ' · experiencia específica completa'
-            : ''}
-      </p>
       {visibleCount === 0 && (
         <p className="experience-list-filter-empty">
           Ningún contrato coincide con estos filtros.
@@ -520,6 +449,167 @@ const ExperienceList: React.FC<ExperienceListProps> = ({
                       {header.header}
                     </TableHeader>
                   ))}
+                </TableRow>
+                <TableRow className="experience-list-filter-row">
+                  <TableHeader>
+                    <span className="cds--visually-hidden">Filtrar número</span>
+                  </TableHeader>
+                  <TableHeader>
+                    <TextInput
+                      id="experience-filter-object"
+                      labelText="Filtrar objeto"
+                      hideLabel
+                      placeholder="Buscar objeto"
+                      size="sm"
+                      value={filters.object}
+                      onChange={(event) => setFilter('object', event.target.value)}
+                    />
+                  </TableHeader>
+                  <TableHeader>
+                    <Select
+                      id="experience-filter-contractor"
+                      labelText="Filtrar contratista"
+                      hideLabel
+                      size="sm"
+                      value={filters.contractor}
+                      onChange={(event) => setFilter('contractor', event.target.value)}
+                    >
+                      <SelectItem value="" text="Todos" />
+                      {contractors.map((contractor) => (
+                        <SelectItem key={contractor} value={contractor} text={contractor} />
+                      ))}
+                    </Select>
+                  </TableHeader>
+                  <TableHeader>
+                    <Select
+                      id="experience-filter-kind"
+                      labelText="Filtrar tipo de contrato"
+                      hideLabel
+                      size="sm"
+                      value={filters.contractKind}
+                      onChange={(event) => setFilter('contractKind', event.target.value)}
+                    >
+                      <SelectItem value="" text="Todos" />
+                      <SelectItem value="desconocido" text="No identificado" />
+                      {EXPERIENCE_CONTRACT_KIND_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value} text={option.label} />
+                      ))}
+                    </Select>
+                  </TableHeader>
+                  <TableHeader>
+                    <Select
+                      id="experience-filter-acta"
+                      labelText="Filtrar acta"
+                      hideLabel
+                      size="sm"
+                      value={filters.acta}
+                      onChange={(event) => setFilter('acta', event.target.value)}
+                    >
+                      <SelectItem value="" text="Todas" />
+                      <SelectItem value="con_acta" text="Con acta" />
+                      <SelectItem value="sin_acta" text="Sin acta" />
+                    </Select>
+                  </TableHeader>
+                  <TableHeader>
+                    <Select
+                      id="experience-filter-typology"
+                      labelText="Filtrar tipología"
+                      hideLabel
+                      size="sm"
+                      value={filters.typology}
+                      onChange={(event) => setFilter('typology', event.target.value)}
+                    >
+                      <SelectItem value="" text="Todas" />
+                      {typologies.map((typology) => (
+                        <SelectItem key={typology} value={typology} text={typologyLabel(typology)} />
+                      ))}
+                    </Select>
+                  </TableHeader>
+                  <TableHeader>
+                    <Select
+                      id="experience-filter-entity"
+                      labelText="Filtrar entidad contratante"
+                      hideLabel
+                      size="sm"
+                      value={filters.entity}
+                      onChange={(event) => setFilter('entity', event.target.value)}
+                    >
+                      <SelectItem value="" text="Todas" />
+                      {entities.map((entity) => (
+                        <SelectItem key={entity} value={entity} text={entity} />
+                      ))}
+                    </Select>
+                  </TableHeader>
+                  <TableHeader>
+                    <TextInput
+                      id="experience-filter-contract"
+                      labelText="Filtrar contrato"
+                      hideLabel
+                      placeholder="N.º contrato"
+                      size="sm"
+                      value={filters.contract}
+                      onChange={(event) => setFilter('contract', event.target.value)}
+                    />
+                  </TableHeader>
+                  <TableHeader>
+                    <div className="experience-list-header-range">
+                      <TextInput
+                        id="experience-filter-date-from"
+                        labelText="Finaliza desde"
+                        hideLabel
+                        type="date"
+                        size="sm"
+                        value={filters.dateFrom}
+                        onChange={(event) => setFilter('dateFrom', event.target.value)}
+                      />
+                      <TextInput
+                        id="experience-filter-date-to"
+                        labelText="Finaliza hasta"
+                        hideLabel
+                        type="date"
+                        size="sm"
+                        value={filters.dateTo}
+                        onChange={(event) => setFilter('dateTo', event.target.value)}
+                      />
+                    </div>
+                  </TableHeader>
+                  <TableHeader>
+                    <div className="experience-list-header-range">
+                      <TextInput
+                        id="experience-filter-value-min"
+                        labelText="Valor mínimo SMMLV"
+                        hideLabel
+                        type="number"
+                        size="sm"
+                        min={0}
+                        placeholder="Mín."
+                        value={filters.valueMin}
+                        onChange={(event) => setFilter('valueMin', event.target.value)}
+                      />
+                      <TextInput
+                        id="experience-filter-value-max"
+                        labelText="Valor máximo SMMLV"
+                        hideLabel
+                        type="number"
+                        size="sm"
+                        min={0}
+                        placeholder="Máx."
+                        value={filters.valueMax}
+                        onChange={(event) => setFilter('valueMax', event.target.value)}
+                      />
+                    </div>
+                  </TableHeader>
+                  <TableHeader>
+                    <TextInput
+                      id="experience-filter-unspsc"
+                      labelText="Filtrar UNSPSC"
+                      hideLabel
+                      placeholder="UNSPSC"
+                      size="sm"
+                      value={filters.unspsc}
+                      onChange={(event) => setFilter('unspsc', event.target.value)}
+                    />
+                  </TableHeader>
                 </TableRow>
               </TableHead>
               <TableBody>

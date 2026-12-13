@@ -29,13 +29,18 @@ function experience(overrides: Partial<CompanyExperience> = {}): CompanyExperien
 }
 
 const empty = {
+  object: '',
+  contractor: '',
   contractKind: '',
+  acta: '',
   entity: '',
   typology: '',
+  contract: '',
   dateFrom: '',
   dateTo: '',
   valueMin: '',
   valueMax: '',
+  unspsc: '',
 }
 
 describe('filterExperiences', () => {
@@ -67,6 +72,27 @@ describe('filterExperiences', () => {
       typology: 'puentes',
     })
     expect(result.map((row) => row.id)).toEqual(['exp-2'])
+  })
+
+  it('filters by contractor, contract number and missing acta', () => {
+    const result = filterExperiences(
+      [
+        ...rows,
+        experience({
+          id: 'exp-4',
+          contractor_name: 'CONSORCIO ANDINO',
+          contract_number: 'CO-062',
+          specific_evidence_filename: 'acta.pdf',
+        }),
+      ],
+      {
+        ...empty,
+        contractor: 'CONSORCIO ANDINO',
+        contract: '062',
+        acta: 'con_acta',
+      }
+    )
+    expect(result.map((row) => row.id)).toEqual(['exp-4'])
   })
 
   it('filters by completion date and SMMLV value', () => {

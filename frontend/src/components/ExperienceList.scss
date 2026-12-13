@@ -12,16 +12,37 @@
   border-bottom: 1px solid var(--cds-border-subtle);
 }
 
-.experience-list-filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+.experience-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: $spacing-04;
-  align-items: end;
-  margin-bottom: $spacing-05;
+  margin-bottom: $spacing-04;
 }
 
 .experience-list-filters-clear {
-  justify-self: start;
+  flex-shrink: 0;
+}
+
+.experience-list-filter-row {
+  th {
+    vertical-align: top;
+    background: var(--cds-layer-01);
+    padding-block: $spacing-03;
+  }
+
+  .cds--text-input,
+  .cds--select-input {
+    min-width: 7.5rem;
+    max-width: 14rem;
+  }
+}
+
+.experience-list-header-range {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+  min-width: 8.5rem;
 }
 
 .experience-list-filter-empty {
